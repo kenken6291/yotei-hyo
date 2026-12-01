@@ -12,9 +12,13 @@
 </head>
 <body class="bg-gray-50 text-gray-800 font-sans min-h-screen flex flex-col">
 
+  <!-- GAS URL・バージョン情報は config.js で管理 -->
+  <script src="config.js"></script>
   <script>
-    // ⚠️ デプロイしたGASのWebアプリURLに書き換えてください。
-    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbywgza4WCrQaQZ3xROLlZN9-NwDFxQygi3T-G27nwB2cGkNMbXu_uBHlG2UxApKpJT6/exec";
+    if (typeof APP_CONFIG === 'undefined') { alert("config.js が読み込めませんでした。ファイルが配置されているか確認してください。"); }
+    const GAS_API_URL = (typeof APP_CONFIG !== 'undefined') ? APP_CONFIG.GAS_API_URL : "";
+    const APP_VERSION = (typeof APP_CONFIG !== 'undefined') ? APP_CONFIG.APP_VERSION : "unknown";
+    const APP_UPDATED = (typeof APP_CONFIG !== 'undefined') ? APP_CONFIG.APP_UPDATED : "";
   </script>
 
   <div id="app" class="flex-grow flex flex-col">
@@ -24,6 +28,7 @@
         <h1 class="text-xl font-bold tracking-tight">予定表管理</h1>
         <div class="flex items-center space-x-3 text-sm mt-2 sm:mt-0">
           <span id="user-display" class="font-medium"></span>
+          <button onclick="openVoiceModal()" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-3 py-1 rounded">🎙️ 音声で登録</button>
           <button onclick="switchView('view-calendar')" class="hover:underline px-2 py-1">予定・音声メモ</button>
           <button onclick="switchView('view-todo')" class="hover:underline px-2 py-1">ToDo</button>
           <button onclick="switchView('view-board')" class="hover:underline px-2 py-1">イベント企画</button>
@@ -134,6 +139,7 @@
               <option value="30">今後30日間</option>
             </select>
             <button onclick="loadCalendarData()" class="bg-gray-200 hover:bg-gray-300 px-3 py-1 text-sm rounded">再読込</button>
+            <button onclick="openVoiceModal('event')" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-3 py-1 text-sm rounded shadow">🎙️ 音声で予定登録</button>
             <button onclick="openEventModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1 text-sm rounded shadow">+ 予定を追加</button>
           </div>
         </div>
@@ -154,6 +160,7 @@
               <option value="created-asc">作成日順（古い順）</option>
               <option value="content">内容順（あいうえお順）</option>
             </select>
+            <button onclick="openVoiceModal('todo')" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-3 py-2 text-sm rounded shadow">🎙️ 音声でToDo登録</button>
             <button onclick="openTodoModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 text-sm rounded shadow">
               + 新しいToDoを追加
             </button>
@@ -241,9 +248,87 @@
 
     </main>
 
-    <footer class="bg-gray-100 border-t py-4 text-center text-xs text-gray-500">
-      &copy; 2026 ボランティア運営コミュニティ. All Rights Reserved.
+    <footer class="bg-gray-100 border-t py-4 text-center text-xs text-gray-500 space-y-1">
+      <div>&copy; 2026 ボランティア運営コミュニティ. All Rights Reserved.</div>
+      <div><button type="button" onclick="openHelpModal()" class="hover:underline" id="footer-version">予定表管理サイト</button></div>
     </footer>
+
+    <!-- 🎙️ 音声 → Gemini整形 → 登録 モーダル -->
+    <div id="modal-voice" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center p-4 z-50">
+      <div class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4 max-h-[95vh] overflow-y-auto">
+        <div class="flex justify-between items-start">
+          <h3 class="text-lg font-bold text-gray-800">🎙️ 音声でかんたん登録</h3>
+          <button onclick="closeVoiceModal()" class="text-gray-400 hover:text-gray-600 font-bold text-xl">&times;</button>
+        </div>
+        <p class="text-xs text-gray-500">例：「来週の土曜日、朝9時から12時まで公園清掃。軍手を持っていく」「金曜までに会報の原稿を書く」</p>
+
+        <!-- ステップ1：音声入力 -->
+        <div id="voice-step-input" class="space-y-3">
+          <textarea id="voice-text" rows="4" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-amber-400" placeholder="マイクボタンを押して話すか、直接入力してください。"></textarea>
+          <div class="flex items-center justify-between bg-gray-50 p-2 rounded-md border">
+            <span id="voice-speech-status" class="text-xs text-gray-500">マイクを押して話してください（Chrome推奨）</span>
+            <button type="button" id="voice-speech-btn" onclick="toggleSpeechRecognition('voice-text','voice-speech-btn','voice-speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs shrink-0">🎤 音声入力開始</button>
+          </div>
+          <div class="flex items-center space-x-4 text-sm">
+            <span class="text-gray-600">登録先：</span>
+            <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="voice-hint" value="auto" checked><span>AIにおまかせ</span></label>
+            <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="voice-hint" value="event"><span>予定</span></label>
+            <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="voice-hint" value="todo"><span>ToDo</span></label>
+          </div>
+          <button type="button" id="voice-parse-btn" onclick="parseVoiceWithGemini()" class="w-full bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold py-2 rounded-md transition">✨ Geminiで整える</button>
+        </div>
+
+        <!-- ステップ2：整形結果の確認・修正 -->
+        <div id="voice-step-preview" class="hidden space-y-3 border-t pt-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-emerald-700">✅ 整形結果（修正できます）</span>
+            <select id="voice-type" onchange="renderVoicePreviewType()" class="border rounded px-2 py-1 text-sm bg-white">
+              <option value="event">📅 予定として登録</option>
+              <option value="todo">✅ ToDoとして登録</option>
+            </select>
+          </div>
+
+          <div id="voice-fields-event" class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">タイトル</label>
+              <input type="text" id="voice-event-title" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-gray-700 mb-1">開始日時</label>
+                <input type="datetime-local" id="voice-event-start" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-gray-700 mb-1">終了日時</label>
+                <input type="datetime-local" id="voice-event-end" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">詳細</label>
+              <textarea id="voice-event-description" rows="3" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+          </div>
+
+          <div id="voice-fields-todo" class="hidden space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">内容</label>
+              <textarea id="voice-todo-content" rows="3" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-700 mb-1">期限 (任意)</label>
+              <input type="datetime-local" id="voice-todo-due" class="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+          </div>
+
+          <p id="voice-ai-note" class="hidden text-xs bg-amber-50 text-amber-900 border border-amber-200 rounded px-2 py-1"></p>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-2">
+          <button onclick="closeVoiceModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 text-sm">キャンセル</button>
+          <button id="voice-register-btn" onclick="registerVoiceResult()" disabled class="px-4 py-2 bg-gray-400 text-white rounded text-sm font-bold cursor-not-allowed">この内容で登録</button>
+        </div>
+      </div>
+    </div>
 
     <div id="modal-memo" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center p-4 z-50">
       <div class="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4">
@@ -261,9 +346,12 @@
         </div>
         <div class="flex items-center justify-between bg-gray-50 p-2 rounded-md border">
           <span id="speech-status" class="text-xs text-gray-500">マイクボタンを押して喋ってください（Chrome推奨。Safari等では使えない場合があります）</span>
-          <button type="button" id="speech-btn" onclick="toggleSpeechRecognition('memo-text','speech-btn','speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
-            <span>🎤 音声入力開始</span>
-          </button>
+          <div class="flex items-center space-x-1 shrink-0">
+            <button type="button" id="speech-btn" onclick="toggleSpeechRecognition('memo-text','speech-btn','speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
+              <span>🎤 音声入力開始</span>
+            </button>
+            <button type="button" onclick="tidyTextWithGemini('memo-text','speech-status','memo', this)" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-2 py-1 rounded text-xs">✨ AIで整える</button>
+          </div>
         </div>
         <div class="flex justify-end space-x-2 pt-2">
           <button onclick="closeMemoModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 text-sm">キャンセル</button>
@@ -299,9 +387,12 @@
         </div>
         <div class="flex items-center justify-between bg-gray-50 p-2 rounded-md border">
           <span id="event-speech-status" class="text-xs text-gray-500">マイクボタンを押して喋ってください（Chrome推奨。Safari等では使えない場合があります）</span>
-          <button type="button" id="event-speech-btn" onclick="toggleSpeechRecognition('event-description','event-speech-btn','event-speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
-            <span>🎤 音声入力開始</span>
-          </button>
+          <div class="flex items-center space-x-1 shrink-0">
+            <button type="button" id="event-speech-btn" onclick="toggleSpeechRecognition('event-description','event-speech-btn','event-speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
+              <span>🎤 音声入力開始</span>
+            </button>
+            <button type="button" onclick="tidyTextWithGemini('event-description','event-speech-status','event', this)" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-2 py-1 rounded text-xs">✨ AIで整える</button>
+          </div>
         </div>
         <div class="flex justify-between items-center pt-2">
           <button type="button" id="event-delete-btn" onclick="deleteEventData()" class="hidden px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600 text-sm font-bold">削除する</button>
@@ -326,9 +417,12 @@
         </div>
         <div class="flex items-center justify-between bg-gray-50 p-2 rounded-md border">
           <span id="todo-speech-status" class="text-xs text-gray-500">マイクボタンを押して喋ってください（Chrome推奨。Safari等では使えない場合があります）</span>
-          <button type="button" id="todo-speech-btn" onclick="toggleSpeechRecognition('todo-content','todo-speech-btn','todo-speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
-            <span>🎤 音声入力開始</span>
-          </button>
+          <div class="flex items-center space-x-1 shrink-0">
+            <button type="button" id="todo-speech-btn" onclick="toggleSpeechRecognition('todo-content','todo-speech-btn','todo-speech-status')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold px-3 py-1 rounded text-xs flex items-center space-x-1">
+              <span>🎤 音声入力開始</span>
+            </button>
+            <button type="button" onclick="tidyTextWithGemini('todo-content','todo-speech-status','todo', this)" class="bg-amber-400 hover:bg-amber-500 text-gray-900 font-bold px-2 py-1 rounded text-xs">✨ AIで整える</button>
+          </div>
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">期限 (任意)</label>
@@ -399,7 +493,34 @@
           <button onclick="closeHelpModal()" class="text-gray-400 hover:text-gray-600 font-bold text-xl">&times;</button>
         </div>
         <div class="text-sm text-gray-600 space-y-3 max-h-[400px] overflow-y-auto">
-          <p>省略（前回と同様の使い方のテキスト）</p>
+          <div>
+            <p class="font-bold text-gray-800">🎙️ 音声でかんたん登録（NEW）</p>
+            <p>上部の「🎙️ 音声で登録」ボタンを押し、マイクで「来週土曜の9時から12時まで公園清掃」のように話します。「✨ Geminiで整える」を押すと、AIがタイトル・日時・詳細を整理します。内容を確認・修正して「この内容で登録」を押せば、Googleカレンダーの予定またはToDoに登録されます。</p>
+          </div>
+          <div>
+            <p class="font-bold text-gray-800">✨ AIで整える</p>
+            <p>実績メモ・予定の詳細・ToDoの入力欄の横にあるボタンです。音声入力で句読点がなかったり、言い間違いが入った文章を読みやすく整えます。</p>
+          </div>
+          <div>
+            <p class="font-bold text-gray-800">📅 予定・音声メモ</p>
+            <p>Googleカレンダーの直近の予定が表示されます。予定をタップすると実績メモ（感想）を残せます。自分が登録した予定は編集・削除ができます。</p>
+          </div>
+          <div>
+            <p class="font-bold text-gray-800">✅ ToDo</p>
+            <p>やることを登録・完了チェック・編集・削除できます。期限順・作成日順などで並べ替えられます。</p>
+          </div>
+          <div>
+            <p class="font-bold text-gray-800">📢 イベント企画</p>
+            <p>会員同士でイベントの企画を投稿・共有できます。</p>
+          </div>
+          <div>
+            <p class="font-bold text-gray-800">🎤 音声入力について</p>
+            <p>Google Chrome でのご利用をおすすめします。Safari等では使えない場合があります。初回はマイクの使用許可を求められます。</p>
+          </div>
+          <div class="border-t pt-3 text-xs text-gray-500">
+            <p class="font-bold" id="help-version"></p>
+            <ul id="help-changelog" class="list-disc pl-5 space-y-1 mt-1"></ul>
+          </div>
         </div>
         <div class="text-right pt-2">
           <button onclick="closeHelpModal()" class="px-4 py-2 bg-emerald-600 text-white rounded hover:bg-emerald-700 text-sm font-bold">閉じる</button>
@@ -1071,6 +1192,168 @@
     function openHelpModal() { document.getElementById('modal-help').classList.remove('hidden'); }
     function closeHelpModal() { document.getElementById('modal-help').classList.add('hidden'); }
     function escapeHtml(str) { return str ? str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : ""; }
+
+    // =====================================================
+    // バージョン情報の表示
+    // =====================================================
+    function renderVersionInfo() {
+      const label = `予定表管理サイト ${APP_VERSION}${APP_UPDATED ? '（' + APP_UPDATED + ' 更新）' : ''}`;
+      const footer = document.getElementById('footer-version');
+      if (footer) footer.innerText = label;
+      const helpVer = document.getElementById('help-version');
+      if (helpVer) helpVer.innerText = `バージョン情報：${label}`;
+      const helpLog = document.getElementById('help-changelog');
+      if (helpLog && typeof APP_CONFIG !== 'undefined' && Array.isArray(APP_CONFIG.APP_CHANGELOG)) {
+        helpLog.innerHTML = APP_CONFIG.APP_CHANGELOG.map(c => `<li>${escapeHtml(c)}</li>`).join('');
+      }
+      document.title = `予定表管理サイト ${APP_VERSION}`;
+    }
+    window.addEventListener('DOMContentLoaded', renderVersionInfo);
+
+    // =====================================================
+    // 🎙️ 音声 → Gemini整形 → 登録
+    // =====================================================
+    const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
+
+    function buildNowContext() {
+      const now = new Date();
+      return {
+        now: toDatetimeLocal(now.toISOString()),
+        weekday: WEEKDAYS_JA[now.getDay()],
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Tokyo'
+      };
+    }
+
+    function setVoiceRegisterEnabled(enabled) {
+      const btn = document.getElementById('voice-register-btn');
+      btn.disabled = !enabled;
+      btn.className = enabled
+        ? "px-4 py-2 bg-emerald-600 text-white rounded hover:bg-emerald-700 text-sm font-bold"
+        : "px-4 py-2 bg-gray-400 text-white rounded text-sm font-bold cursor-not-allowed";
+    }
+
+    function openVoiceModal(hint) {
+      document.getElementById('voice-text').value = "";
+      document.getElementById('voice-speech-status').innerText = "マイクを押して話してください（Chrome推奨）";
+      document.querySelectorAll('input[name="voice-hint"]').forEach(r => { r.checked = (r.value === (hint || 'auto')); });
+      document.getElementById('voice-step-preview').classList.add('hidden');
+      document.getElementById('voice-ai-note').classList.add('hidden');
+      setVoiceRegisterEnabled(false);
+      document.getElementById('modal-voice').classList.remove('hidden');
+    }
+
+    function closeVoiceModal() {
+      if (isListening) toggleSpeechRecognition('voice-text', 'voice-speech-btn', 'voice-speech-status');
+      document.getElementById('modal-voice').classList.add('hidden');
+    }
+
+    function renderVoicePreviewType() {
+      const type = document.getElementById('voice-type').value;
+      document.getElementById('voice-fields-event').classList.toggle('hidden', type !== 'event');
+      document.getElementById('voice-fields-todo').classList.toggle('hidden', type !== 'todo');
+    }
+
+    function addHoursToLocal(localStr, hours) {
+      const d = new Date(localStr);
+      if (isNaN(d.getTime())) return "";
+      d.setHours(d.getHours() + hours);
+      return toDatetimeLocal(d.toISOString());
+    }
+
+    async function parseVoiceWithGemini() {
+      if (isListening) toggleSpeechRecognition('voice-text', 'voice-speech-btn', 'voice-speech-status');
+      const text = document.getElementById('voice-text').value.trim();
+      if (!text) { alert("音声入力するか、文章を入力してください。"); return; }
+      const hint = (document.querySelector('input[name="voice-hint"]:checked') || {}).value || 'auto';
+
+      const btn = document.getElementById('voice-parse-btn');
+      btn.disabled = true;
+      btn.innerText = "⏳ Geminiが整えています...";
+      setVoiceRegisterEnabled(false);
+
+      const res = await callBackend("geminiParseVoice", Object.assign({ text, hint }, buildNowContext()));
+
+      btn.disabled = false;
+      btn.innerText = "✨ Geminiで整える（やり直し）";
+      if (!res.success) { alert("AI整形に失敗しました: " + (res.message || "")); return; }
+
+      const r = res.result || {};
+      let type = (hint === 'event' || hint === 'todo') ? hint : (r.type === 'todo' ? 'todo' : 'event');
+      // 予定なのに開始日時が取れなかった場合はToDoとして扱う（おまかせ時のみ）
+      if (type === 'event' && !r.start && hint === 'auto') type = 'todo';
+
+      document.getElementById('voice-type').value = type;
+
+      // 予定欄
+      const start = r.start || "";
+      const end = r.end || (start ? addHoursToLocal(start, 1) : "");
+      document.getElementById('voice-event-title').value = r.title || "";
+      document.getElementById('voice-event-start').value = start;
+      document.getElementById('voice-event-end').value = end;
+      document.getElementById('voice-event-description').value = r.description || "";
+      // ToDo欄
+      document.getElementById('voice-todo-content').value = r.content || r.title || "";
+      document.getElementById('voice-todo-due').value = r.due || "";
+
+      const note = document.getElementById('voice-ai-note');
+      if (r.note) { note.innerText = "💡 " + r.note; note.classList.remove('hidden'); } else { note.classList.add('hidden'); }
+
+      renderVoicePreviewType();
+      document.getElementById('voice-step-preview').classList.remove('hidden');
+      setVoiceRegisterEnabled(true);
+    }
+
+    async function registerVoiceResult() {
+      const type = document.getElementById('voice-type').value;
+      setVoiceRegisterEnabled(false);
+      let res;
+      if (type === 'event') {
+        const title = document.getElementById('voice-event-title').value.trim();
+        const start = document.getElementById('voice-event-start').value;
+        let end = document.getElementById('voice-event-end').value;
+        const description = document.getElementById('voice-event-description').value;
+        if (!title || !start) { alert("予定のタイトルと開始日時は必須です。"); setVoiceRegisterEnabled(true); return; }
+        if (!end || end <= start) end = addHoursToLocal(start, 1);
+        res = await callBackend("addCalendarEvent", { eventId: "", title, start, end, description });
+      } else {
+        const content = document.getElementById('voice-todo-content').value.trim();
+        const due = document.getElementById('voice-todo-due').value;
+        if (!content) { alert("ToDoの内容を入力してください。"); setVoiceRegisterEnabled(true); return; }
+        res = await callBackend("addTodo", { content, due });
+      }
+      if (res.success) {
+        closeVoiceModal();
+        alert(type === 'event' ? "📅 予定を登録しました。" : "✅ ToDoを登録しました。");
+        switchView(type === 'event' ? 'view-calendar' : 'view-todo');
+      } else {
+        alert("登録失敗: " + res.message);
+        setVoiceRegisterEnabled(true);
+      }
+    }
+
+    // =====================================================
+    // ✨ 入力欄の文章をGeminiで整える（実績メモ・予定詳細・ToDo）
+    // =====================================================
+    async function tidyTextWithGemini(targetId, statusId, mode, btnEl) {
+      const textArea = document.getElementById(targetId);
+      const statusSpan = document.getElementById(statusId);
+      if (isListening) toggleSpeechRecognition(targetId, targetId === 'memo-text' ? 'speech-btn' : (mode + '-speech-btn'), statusId);
+      const text = textArea.value.trim();
+      if (!text) { alert("整える文章がありません。"); return; }
+      const original = btnEl.innerText;
+      btnEl.disabled = true;
+      btnEl.innerText = "⏳ 整形中...";
+      const res = await callBackend("geminiTidyText", { text, mode });
+      btnEl.disabled = false;
+      btnEl.innerText = original;
+      if (res.success && res.text) {
+        textArea.dataset.beforeTidy = text;
+        textArea.value = res.text;
+        if (statusSpan) statusSpan.innerText = "✨ AIで整えました（気になる所は直接修正できます）";
+      } else {
+        alert("AI整形に失敗しました: " + (res.message || ""));
+      }
+    }
   </script>
 </body>
 </html>
